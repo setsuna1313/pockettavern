@@ -94,6 +94,11 @@ svg { display: block; flex-shrink: 0; }
 }
 .banner b { color: var(--text); }
 .banner.warn { border-color: #6d5a2b; color: #f3d9a4; background: #2a2416; }
+.banner.update a { color: var(--accent); white-space: nowrap; }
+.banner.update .update-hide {
+  margin-left: 8px; padding: 2px 10px; border-radius: 10px;
+  background: var(--bg3); color: var(--text); border: 0; font: inherit; font-size: .8rem;
+}
 .search {
   width: 100%; padding: 10px 14px; margin-bottom: 12px;
   background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; outline: none;

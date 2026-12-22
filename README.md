@@ -61,6 +61,8 @@ To build an APK, see [ANDROID.md](ANDROID.md).
 ## Development
 No build step. Serve the folder with any static server, e.g. `python3 -m http.server`.
 When you change files, bump `CACHE` in `sw.js`.
+Copies of PocketTavern on other sites (forks) compare their `CACHE` number with the original's and show a
+"newer version is out" notice on the home screen, so bumping it also tells forks there's an update.
 
 ## License
 PocketTavern is released under the [MIT License](LICENSE): you're free to fork it, change it and share it,
