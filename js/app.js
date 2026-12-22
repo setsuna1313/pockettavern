@@ -15,6 +15,7 @@ import { runScript, COMMANDS } from './stscript.js';
 import { DEFAULT_ENHANCE_SETTINGS, ENHANCE_TOGGLES, buildEnhancementPrompt, buildRawEnhancement, migrateEnhanceSettings, normalizeGeneratedText, DEFAULT_SUMMARIZE_SETTINGS } from './enhance.js';
 import * as MEM from './memory.js';
 import { openZip, classify, readEntry, readText, readJson, baseName, parseStChat } from './stimport.js';
+import { checkForUpdate, hideUpdate, ORIGINAL_REPO } from './update.js';
 import { CHAT_STYLES, AVATAR_SHAPES, THEMES, COLOR_FIELDS, DEFAULT_APPEARANCE, paletteOf, applyAppearance, importThemeFile, exportTheme } from './theme.js';
 
 const VERSION = '1.12.0';
@@ -80,6 +81,7 @@ const isStandalone = matchMedia('(display-mode: standalone)').matches || navigat
 
 // Android/Chrome: keep the browser's install prompt so the home screen can offer an Install button.
 let installPrompt = null;
+let updateInfo = null; // { local, latest } when a newer PocketTavern is out (copies only)
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   installPrompt = e;
@@ -1284,6 +1286,7 @@ async function renderHome() {
       ${isIOS && !isStandalone ? `<div class="banner">Install: tap <b>Share</b> ${ICONS.share} then <b>Add to Home Screen</b> for the full-screen app.</div>` : ''}
       ${!isIOS && !isStandalone && installPrompt ? `<button class="banner" data-action="install-app">Install: tap here to add <b>PocketTavern</b> to your home screen as a full-screen app.</button>` : ''}
       ${isAndroid && !isStandalone && !installPrompt ? `<div class="banner">Install: open the browser menu <b>⋮</b> and tap <b>Add to Home screen</b> (or <b>Install app</b>) for the full-screen app.</div>` : ''}
+      ${updateInfo ? `<div class="banner update"><b>A newer PocketTavern is out.</b> This copy is behind the original. If it's your fork on GitHub, open it and tap <b>Sync fork</b>, or ask whoever runs it. <a href="${ORIGINAL_REPO}/commits/main" target="_blank" rel="noopener">See what changed</a> <button class="update-hide" data-action="update-hide" aria-label="Hide this notice">Hide</button></div>` : ''}
       ${!connReady(conn) ? `<button class="banner warn" data-action="go" data-to="#/settings/connection">No API connection yet — tap to set up OpenRouter, Claude or another API.</button>` : ''}
       ${all.length ? `
         <input class="search" type="search" placeholder="Search characters, tags, creators" value="${esc(S.homeQuery || '')}" data-input="home-search">
@@ -4342,6 +4345,11 @@ const actions = {
     try { p.prompt(); await p.userChoice; } catch { /* ignore */ }
     render();
   },
+  'update-hide': () => {
+    if (updateInfo) hideUpdate(updateInfo.latest);
+    updateInfo = null;
+    render();
+  },
   'close-sheet': closeSheet,
   'import-files': importFiles,
 
@@ -5387,6 +5395,10 @@ async function boot() {
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW registration failed', e));
   }
+  checkForUpdate().then((info) => {
+    updateInfo = info;
+    if (info && route().name === 'home' && !document.querySelector('.sheet-wrap')) render();
+  });
 }
 
 boot();
