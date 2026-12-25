@@ -14,11 +14,12 @@ import { formatMessage, renderInto, setThemeShadowCss, setExternalMedia } from '
 import { runScript, COMMANDS } from './stscript.js';
 import { DEFAULT_ENHANCE_SETTINGS, ENHANCE_TOGGLES, buildEnhancementPrompt, buildRawEnhancement, migrateEnhanceSettings, normalizeGeneratedText, DEFAULT_SUMMARIZE_SETTINGS } from './enhance.js';
 import * as MEM from './memory.js';
+import { cachedThumb, showThumbs, dropThumb } from './thumbs.js';
 import { openZip, classify, readEntry, readText, readJson, baseName, parseStChat } from './stimport.js';
 import { checkForUpdate, hideUpdate, ORIGINAL_REPO } from './update.js';
 import { CHAT_STYLES, AVATAR_SHAPES, THEMES, COLOR_FIELDS, DEFAULT_APPEARANCE, paletteOf, applyAppearance, importThemeFile, exportTheme } from './theme.js';
 
-const VERSION = '1.12.0';
+const VERSION = '1.12.1';
 const DEFAULT_MAIN = "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}. Write one reply only, in an immersive roleplay style. Stay in character. Never write {{user}}'s dialogue or actions.";
 
 function defaultSettings() {
@@ -1086,6 +1087,13 @@ function avatarHtml(src, name, cls = 'av') {
     : `<div class="${cls} av-fallback" style="--h:${hue(name)}">${esc((name || '?').trim()[0]?.toUpperCase() || '?')}</div>`;
 }
 
+/** Picture for lists: takes a record from db.charList(); showThumbs() fills it in when it's on screen. */
+function thumbHtml(c, cls = 'av') {
+  const url = cachedThumb(c);
+  if (url || !c.avatarSig) return avatarHtml(url, c.name, cls);
+  return avatarHtml(null, c.name, cls).replace('<div ', () => `<div data-thumb="${esc(c.id)}" data-sig="${esc(c.avatarSig)}" data-cls="${cls}" `);
+}
+
 function timeAgo(ts) {
   if (!ts) return '';
   const s = (Date.now() - ts) / 1000;
@@ -1244,7 +1252,7 @@ const lib = () => S.settings.library || (S.settings.library = { sort: 'recent', 
 const SORTS = { recent: 'Recent chats', name: 'Name A–Z', added: 'Newest added' };
 
 async function renderHome() {
-  const chars = await db.getAll('characters');
+  const chars = await db.charList();
   const conn = activeConn();
   const L = lib();
   const q = (S.homeQuery || '').trim().toLowerCase();
@@ -1301,7 +1309,7 @@ async function renderHome() {
       <div class="char-list">
         ${list.map((c) => `
           <div class="char-item" role="button" tabindex="0" data-action="go" data-to="#/chat/${c.id}">
-            ${c.isGroup ? groupAvatarHtml(c.membersList, 'lg') : avatarHtml(c.avatar, c.name, 'av lg')}
+            ${c.isGroup ? groupAvatarHtml(c.membersList, 'lg', thumbHtml) : thumbHtml(c, 'av lg')}
             <div class="ci-text">
               <div class="ci-name">${esc(c.name)}${c.isGroup ? ' <span class="badge">group</span>' : ''}</div>
               <div class="ci-desc">${esc(c.isGroup ? c.membersList.map((m) => m.name).join(', ') : macros(c.creator_notes || c.description, { char: c.name, user: activePersona().name }).replace(/\s+/g, ' ').slice(0, 140))}</div>
@@ -1325,10 +1333,11 @@ async function renderHome() {
           </div>
         </div>` : ''}
     </main>`;
+  showThumbs(app, safeAvatar);
 }
 
 function tagsSheet() {
-  db.getAll('characters').then((chars) => {
+  db.charList().then((chars) => {
     const counts = new Map();
     for (const c of [...chars, ...S.groups]) for (const t of c.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
     const folders = lib().folders || [];
@@ -1344,10 +1353,9 @@ function tagsSheet() {
 }
 
 async function retag(from, to) {
-  for (const c of await db.getAll('characters')) {
+  for (const c of await db.charList()) {
     if (!(c.tags || []).includes(from)) continue;
-    c.tags = [...new Set(c.tags.map((t) => (t === from ? to : t)).filter(Boolean))];
-    await db.put('characters', c);
+    await db.update(c.id, { tags: [...new Set(c.tags.map((t) => (t === from ? to : t)).filter(Boolean))] });
   }
   let g = false;
   for (const x of S.groups) if ((x.tags || []).includes(from)) { x.tags = [...new Set(x.tags.map((t) => (t === from ? to : t)).filter(Boolean))]; g = true; }
@@ -1384,7 +1392,7 @@ async function searchChats(query, chatId) {
   const q = query.trim().toLowerCase();
   if (q.length < 2) { box.innerHTML = '<p class="muted">Type at least two letters.</p>'; return; }
   const chats = chatId ? [await db.get('chats', chatId)].filter(Boolean) : await db.getAll('chats');
-  const chars = new Map((await db.getAll('characters')).map((c) => [c.id, c]));
+  const chars = new Map((await db.charList()).map((c) => [c.id, c]));
   const groups = new Map(S.groups.map((g) => [g.id, g]));
   const hits = [];
   for (const chat of chats) {
@@ -1960,7 +1968,7 @@ async function importStZip(file) {
     if (wiS.world_info_max_recursion_steps != null) P.wi_max_recursion = Number(wiS.world_info_max_recursion_steps) || 0;
 
     // Characters
-    const existing = await db.getAll('characters');
+    const existing = (await db.charList()).map((c) => ({ ...c })); // no pictures: save changes with db.update
     const charByFile = new Map(existing.filter((c) => c.fileName).map((c) => [c.fileName.toLowerCase(), c]));
     const charLore = new Map((wiCfg.charLore || []).map((x) => [lower(x.name), x.extraBooks || []]));
     // ST tags: settings.tags [{id, name, folder_type}] + tag_map { "Card.png": [ids] }
@@ -1987,7 +1995,7 @@ async function importStZip(file) {
         if (stTags.length) c.tags = [...new Set([...(c.tags || []), ...stTags])];
         if (card.extensions && (card.extensions.fav === true || card.extensions.fav === 'true')) c.fav = true;
         await db.put('characters', c);
-        charByFile.set(base.toLowerCase(), c);
+        charByFile.set(base.toLowerCase(), { ...c, avatar: undefined });
         done.chars++;
       } catch (err) { log.push(`${e.rel}: ${err.message}`); }
     }
@@ -2035,7 +2043,7 @@ async function importStZip(file) {
         if (md.note_prompt) chat.authorsNote = { text: md.note_prompt, depth: Number(md.note_depth ?? 4), role: ['system', 'user', 'assistant'][Number(md.note_role) || 0] };
         if (md.variables && typeof md.variables === 'object') chat.vars = { ...md.variables };
         await db.put('chats', chat);
-        if (!c.lastChatAt || to > c.lastChatAt) { c.lastChatAt = to; c.lastChatId = chat.id; await db.put('characters', c); }
+        if (!c.lastChatAt || to > c.lastChatAt) { c.lastChatAt = to; c.lastChatId = chat.id; await db.update(c.id, { lastChatAt: to, lastChatId: chat.id }); }
         titles.get(c.id).add(title);
         done.chats++;
       } catch (err) { log.push(`${e.rel}: ${err.message}`); }
@@ -2103,7 +2111,7 @@ async function importStZip(file) {
         for (const link of Array.isArray(d.connections) ? d.connections : []) {
           if (link && link.type === 'character') {
             const c = charByFile.get(lower(link.id));
-            if (c) { c.personaId = p.id; await db.put('characters', c); }
+            if (c) { c.personaId = p.id; await db.update(c.id, { personaId: p.id }); }
           }
         }
         S.settings.personas.push(p);
@@ -2222,16 +2230,16 @@ async function importStZip(file) {
   }
 }
 
-function groupAvatarHtml(members, size = 'lg') {
+function groupAvatarHtml(members, size = 'lg', picture = (c, cls) => avatarHtml(c.avatar, c.name, cls)) {
   const ms = members.slice(0, 4);
   if (!ms.length) return `<div class="av ${size} av-fallback" style="--h:260">G</div>`;
-  return `<div class="av ${size} group-av n${ms.length}">${ms.map((c) => avatarHtml(c.avatar, c.name, 'gav')).join('')}</div>`;
+  return `<div class="av ${size} group-av n${ms.length}">${ms.map((c) => picture(c, 'gav')).join('')}</div>`;
 }
 
 const GROUP_STRATEGIES = { natural: 'Natural (mentions + talkativeness)', list: 'List (everyone, in order)', manual: 'Manual (you pick who speaks)' };
 
 async function renderGroupEditor(id) {
-  const chars = (await db.getAll('characters')).sort((a, b) => a.name.localeCompare(b.name));
+  const chars = (await db.charList()).sort((a, b) => a.name.localeCompare(b.name));
   let g;
   if (S.groupDraft && (S.groupDraft.id === id || (id === 'new' && S.groupDraft.isNew))) g = S.groupDraft;
   else if (id === 'new') g = { id: db.uid(), name: '', members: [], muted: [], strategy: 'natural', mode: 'swap', scenario: '', isNew: true };
@@ -2256,7 +2264,7 @@ async function renderGroupEditor(id) {
         ${ordered.map((c) => {
           const on = inGroup.has(c.id);
           return `<div class="list-row">
-            <label class="check grow"><input type="checkbox" data-g-member="${c.id}" ${on ? 'checked' : ''}> ${avatarHtml(c.avatar, c.name, 'av sm')} ${esc(c.name)}</label>
+            <label class="check grow"><input type="checkbox" data-g-member="${c.id}" ${on ? 'checked' : ''}> ${thumbHtml(c, 'av sm')} ${esc(c.name)}</label>
             ${on ? `<button class="btn sm" data-action="g-up" data-id="${c.id}" aria-label="Move up">↑</button>
               <label class="check small"><input type="checkbox" data-g-mute="${c.id}" ${(g.muted || []).includes(c.id) ? 'checked' : ''}> mute</label>` : ''}
           </div>`;
@@ -2273,6 +2281,7 @@ async function renderGroupEditor(id) {
       ${g.isNew ? '' : `<button class="btn danger block" data-action="group-delete">${ICONS.trash} Delete group</button>`}
       <div class="bottom-space"></div>
     </main>`;
+  showThumbs(app, safeAvatar);
 }
 
 function collectGroupDraft() {
@@ -4248,7 +4257,7 @@ async function importBackup() {
     const fileNewer = fileTime > (S.settings.savedAt || 0);
     const stamp = (x) => Math.max(x.updatedAt || 0, x.lastChatAt || 0);
     const n = { chars: 0, chats: 0, lists: 0 };
-    const localChars = new Map((await db.getAll('characters')).map((c) => [c.id, c]));
+    const localChars = new Map((await db.charList()).map((c) => [c.id, c]));
     for (const c of data.characters) {
       const mine = localChars.get(c.id);
       if (!mine || stamp(c) > stamp(mine)) { await db.put('characters', c); n.chars++; }
@@ -4801,6 +4810,7 @@ const actions = {
     const chats = await db.byIndex('chats', 'charId', S.draft.id);
     for (const c of chats) await db.del('chats', c.id);
     await db.del('characters', S.draft.id);
+    dropThumb(S.draft.id).catch(() => {});
     S.draft = null;
     go('#/');
   },
