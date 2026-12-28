@@ -19,7 +19,7 @@ import { openZip, classify, readEntry, readText, readJson, baseName, parseStChat
 import { checkForUpdate, hideUpdate, ORIGINAL_REPO } from './update.js';
 import { CHAT_STYLES, AVATAR_SHAPES, THEMES, COLOR_FIELDS, DEFAULT_APPEARANCE, paletteOf, applyAppearance, importThemeFile, exportTheme } from './theme.js';
 
-const VERSION = '1.12.3';
+const VERSION = '1.12.4';
 const DEFAULT_MAIN = "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}. Write one reply only, in an immersive roleplay style. Stay in character. Never write {{user}}'s dialogue or actions.";
 
 function defaultSettings() {
@@ -4761,10 +4761,13 @@ const actions = {
   'msg-branch': async (el) => {
     const i = S.chat.messages.findIndex((m) => m.id === el.dataset.id);
     const now = Date.now();
+    // Like SillyTavern, a branch keeps the chat's own settings: Author's Note, summary,
+    // variables, layered memory, lorebook timers… (everything but the messages and name).
+    const { id: _id, title: _t, messages: _m, createdAt: _c, updatedAt: _u, draftInput: _d, ...meta } = S.chat;
     const chat = {
-      id: db.uid(), charId: S.char.id, ...(S.chat.groupId ? { groupId: S.chat.groupId } : {}), title: `Branch of ${S.chat.title}`.slice(0, 60), createdAt: now, updatedAt: now,
+      ...structuredClone(meta),
+      id: db.uid(), charId: S.char.id, title: `Branch of ${S.chat.title}`.slice(0, 60), createdAt: now, updatedAt: now,
       messages: structuredClone(S.chat.messages.slice(0, i + 1)).map((m) => ({ ...m, id: db.uid() })),
-      ...(S.chat.mem ? { mem: structuredClone(S.chat.mem) } : {}),
     };
     await saveChat(chat);
     toast('Branched into a new chat');
