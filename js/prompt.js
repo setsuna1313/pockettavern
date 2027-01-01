@@ -10,6 +10,18 @@ export const estTokens = (s) => Math.ceil((s || '').length / 3.5);
 const msgText = (m) => (m.swipes ? m.swipes[m.swipeIdx] || '' : m.text || '');
 const ROLE_NUM = { 0: 'system', 1: 'user', 2: 'assistant' };
 
+/** OOC notes in a message: ((OOC: …)), (OOC: …), [OOC: …], {OOC: …} or a line starting "OOC:". */
+export function oocNotes(text) {
+  const t = String(text || '');
+  const found = [];
+  for (const m of t.matchAll(/\(\(\s*OOC\s*[:\-]?\s*([\s\S]*?)\)\)|\(\s*OOC\s*[:\-]\s*([^()]*?)\)|\[\s*OOC\s*[:\-]\s*([^\]]*?)\]|\{\s*OOC\s*[:\-]\s*([^{}]*?)\}/gi)) {
+    const v = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim();
+    if (v) found.push(v);
+  }
+  for (const m of t.matchAll(/^[ \t*_]*OOC\s*:\s*(.+)$/gim)) found.push(m[1].trim());
+  return found.length ? found.map((x) => `"${x}"`).join(' / ') : '';
+}
+
 /** All lorebook entries that apply to this character + persona. */
 export function collectLoreEntries({ char, persona, lorebooks }) {
   const books = new Map();
@@ -277,6 +289,16 @@ export function buildPrompt({ char, persona, settings, chat, history, preset, lo
   else if (mode === 'impersonate') messages.push({ role: 'system', content: macro(pick('impersonation_prompt', DEFAULT_IMPERSONATE)) });
   else if (mode === 'quiet') messages.push({ role: 'system', content: macro(quietPrompt) });
   else if (group) messages.push({ role: 'system', content: macro(pick('group_nudge_prompt', DEFAULT_GROUP_NUDGE)) });
+  // OOC priority: presets often end with "continue the scene / render the board" instructions
+  // that come after the user's message and drown out an out-of-character request in it.
+  // When the message being answered has an OOC note, put a short reminder last of all.
+  if ((mode === 'normal' || !mode) && P.ooc_priority !== false) {
+    const lastMsg = [...history].reverse().find((m) => m.role !== 'system');
+    const ooc = lastMsg && lastMsg.role === 'user' ? oocNotes(msgText(lastMsg)) : '';
+    if (ooc) {
+      messages.push({ role: 'system', content: `[OUT OF CHARACTER] ${env.user || 'The user'}'s last message contains an out-of-character (OOC) note: ${ooc}\nOOC notes take priority over every other instruction, including formats, info boards, add-ons and commentary. If it asks to stop, pause or step out of the roleplay, or asks you a question, reply out of character in plain text only (no scene, no info board, no add-on or commentary blocks) until they say to continue. Otherwise, apply it to your reply.` });
+    }
+  }
 
   return {
     messages: messages.filter((m) => (m.content && m.content.trim()) || (m.images && m.images.length)),

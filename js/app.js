@@ -19,7 +19,7 @@ import { openZip, classify, readEntry, readText, readJson, baseName, parseStChat
 import { checkForUpdate, hideUpdate, ORIGINAL_REPO } from './update.js';
 import { CHAT_STYLES, AVATAR_SHAPES, THEMES, COLOR_FIELDS, DEFAULT_APPEARANCE, paletteOf, applyAppearance, importThemeFile, exportTheme } from './theme.js';
 
-const VERSION = '1.12.4';
+const VERSION = '1.13.0';
 const DEFAULT_MAIN = "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}. Write one reply only, in an immersive roleplay style. Stay in character. Never write {{user}}'s dialogue or actions.";
 
 function defaultSettings() {
@@ -37,7 +37,7 @@ function defaultSettings() {
     prompt: {
       main: DEFAULT_MAIN, post_history: '',
       prefer_card_system: true, prefer_card_post_history: true, wi_scan_depth: 4,
-      wi_budget: 25, wi_recursion: false, wi_max_recursion: 3,
+      wi_budget: 25, wi_recursion: false, wi_max_recursion: 3, ooc_priority: true,
     },
     personas: [{ id: pid, name: 'User', description: '', avatar: null }],
     activePersona: pid,
@@ -3430,7 +3430,8 @@ function renderSettingsView(open) {
     ${settingsField('Lorebook scan depth', 'prompt.wi_scan_depth', 'number', '', 'How many recent messages are scanned for keywords')}
     ${settingsField('Lorebook budget (% of context)', 'prompt.wi_budget', 'number', '', '0 = no limit. Lower-order entries are dropped first')}
     ${settingsField('Recursive lorebook scan', 'prompt.wi_recursion', 'checkbox', '', 'Entries can trigger other entries')}
-    ${settingsField('Max recursion steps', 'prompt.wi_max_recursion', 'number', '', '0 = unlimited')}`;
+    ${settingsField('Max recursion steps', 'prompt.wi_max_recursion', 'number', '', '0 = unlimited')}
+    ${settingsField('OOC requests come first', 'prompt.ooc_priority', 'checkbox', '', 'When your message has an OOC note like ((OOC: …)), a short reminder goes at the very end of the prompt so the model answers it instead of carrying on the scene. Works with every preset.')}`;
 
   const personaBody = `
     <label class="field"><span class="label">Active persona</span>
